@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.embeddings import generate_embedding
 from fastapi import Query
+from app.hybrid import router as hybrid_router
 
 load_dotenv()
 
@@ -19,6 +20,7 @@ genre_cache_time = 0
 CACHE_TTL = 3600
 
 app = FastAPI(title="SceneMatch API")
+app.include_router(hybrid_router)
 
 
 # Reusable helper function for retrieving movies
@@ -222,6 +224,53 @@ def semantic_search(
             "release_date": movie["release_date"],
             "poster_path": movie["poster_path"],
             "similarity": round(movie["similarity"], 4)
+        }
+        for movie in movies
+    ]
+
+    # Keyword-based movie search
+@app.get("/movies/keyword-search")
+def keyword_search(
+    query: str = Query(min_length=1, max_length=500),
+    limit: int = Query(default=5, ge=1, le=50),
+    db: Session = Depends(get_db)
+):
+    result = db.execute(
+        text("""
+            SELECT
+                id,
+                title,
+                description,
+                rating,
+                release_date,
+                poster_path,
+                ts_rank(
+                    search_vector,
+                    plainto_tsquery('english', :query)
+                ) AS keyword_score
+            FROM movies
+            WHERE search_vector @@
+                plainto_tsquery('english', :query)
+            ORDER BY keyword_score DESC, id
+            LIMIT :limit
+        """),
+        {
+            "query": query,
+            "limit": limit
+        }
+    )
+
+    movies = result.mappings().all()
+
+    return [
+        {
+            "id": movie["id"],
+            "title": movie["title"],
+            "description": movie["description"],
+            "rating": movie["rating"],
+            "release_date": movie["release_date"],
+            "poster_path": movie["poster_path"],
+            "keyword_score": round(movie["keyword_score"], 4)
         }
         for movie in movies
     ]

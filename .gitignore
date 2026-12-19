@@ -20,3 +20,7 @@ node_modules/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Generated benchmark results
+benchmark_v*.json
+search_benchmark.json
