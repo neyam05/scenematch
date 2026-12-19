@@ -1,8 +1,14 @@
-from fastapi import FastAPI, HTTPException
-from dotenv import load_dotenv
-import httpx
 import os
 import time
+import httpx
+
+from fastapi import FastAPI, HTTPException, Depends
+from dotenv import load_dotenv
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.embeddings import generate_embedding
+from fastapi import Query
 
 load_dotenv()
 
@@ -164,3 +170,58 @@ async def search_movies(query: str):
 @app.get("/movies/top-rated")
 async def get_top_rated_movies():
     return await fetch_movies("/movie/top_rated")
+
+@app.get("/db/movies")
+def get_database_movies(db: Session = Depends(get_db)):
+    result = db.execute(text("SELECT * FROM movies"))
+    movies = result.mappings().all()
+
+    return [dict(movie) for movie in movies]
+
+# AI-powered semantic movie search
+@app.get("/movies/semantic-search")
+def semantic_search(
+    query: str = Query(min_length=1, max_length=500),
+    limit: int = Query(default=5, ge=1, le=50),
+    db: Session = Depends(get_db)
+):
+    # Convert the user's query into an embedding
+    query_embedding = generate_embedding(query)
+
+    # Find movies with the most similar embeddings
+    result = db.execute(
+        text("""
+            SELECT
+                id,
+                title,
+                description,
+                rating,
+                release_date,
+                poster_path,
+                1 - (embedding <=> CAST(:embedding AS vector))
+                    AS similarity
+            FROM movies
+            WHERE embedding IS NOT NULL
+            ORDER BY embedding <=> CAST(:embedding AS vector)
+            LIMIT :limit
+        """),
+        {
+            "embedding": str(query_embedding.tolist()),
+            "limit": limit
+        }
+    )
+
+    movies = result.mappings().all()
+
+    return [
+        {
+            "id": movie["id"],
+            "title": movie["title"],
+            "description": movie["description"],
+            "rating": movie["rating"],
+            "release_date": movie["release_date"],
+            "poster_path": movie["poster_path"],
+            "similarity": round(movie["similarity"], 4)
+        }
+        for movie in movies
+    ]
