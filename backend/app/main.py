@@ -10,6 +10,8 @@ from app.database import get_db
 from app.embeddings import generate_embedding
 from fastapi import Query
 from app.hybrid import router as hybrid_router
+from app.group_matching import router as group_router
+# from app.rooms import router as rooms_router
 
 load_dotenv()
 
@@ -21,6 +23,8 @@ CACHE_TTL = 3600
 
 app = FastAPI(title="SceneMatch API")
 app.include_router(hybrid_router)
+app.include_router(group_router)
+# app.include_router(rooms_router)
 
 
 # Reusable helper function for retrieving movies
